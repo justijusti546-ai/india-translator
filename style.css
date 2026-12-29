@@ -21,6 +21,8 @@ body.tamil-dark .tanglish{font-size:19px;font-weight:400;color:#93ac9c}
 body.tamil-dark .meaning{font-size:32px;font-weight:800;color:#0d2415}
 body.tamil-dark .reply .tg{font-size:15px;font-weight:400;color:#93ac9c}
 body.tamil-dark .reply .ta{font-size:19px;font-weight:800;color:#0d2415}
+.browser-notice{background:#fff;border:2px solid #9fd8ae;border-radius:16px;padding:14px 16px;font-size:16px;line-height:1.5;font-weight:700;color:#14301c}
+.browser-notice[hidden]{display:none}
 .live{background:#fff;border-radius:20px;padding:20px;min-height:210px;box-shadow:0 6px 24px rgba(46,102,64,.12)}
 .status{font-size:14px;color:#3d7a52;font-weight:600}
 .heard{margin-top:10px;font-size:21px;color:#1e3325;min-height:26px;word-break:break-word}

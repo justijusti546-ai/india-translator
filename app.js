@@ -36,6 +36,31 @@ const themSel = $("themLang"), mySel = $("myLang"), statusEl = $("status"), hear
 const romanEl = $("roman");
 const meaningEl = $("meaning"), tanglishEl = $("tanglish"), repliesEl = $("replies");
 const micBtn = $("mic"), speakOtherBtn = $("speakOther");
+const browserNoticeEl = $("browserNotice");
+
+// iPhone Chrome (CriOS) and other iOS browsers use WKWebView, which has no
+// webkitSpeechRecognition — mic start silently does nothing there. Detect it
+// up front and tell the user plainly instead of letting the mic look broken.
+function speechRecognitionCtor() {
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+function unsupportedMicMessage() {
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (isIOS || /CriOS/i.test(ua)) {
+    return "iPhone Chrome-la mic speech work aagadhu. Indha link-a Safari-la open pannunga, mic work aagum. Android Chrome-la work aagum.";
+  }
+  return "Indha browser-la mic speech work aagadhu. Chrome / Safari-la open pannunga, mic work aagum. Illa-na keezha type panni translate pannunga.";
+}
+function showUnsupportedMicNotice() {
+  if (speechRecognitionCtor()) return false;
+  const msg = unsupportedMicMessage();
+  if (browserNoticeEl) { browserNoticeEl.textContent = msg; browserNoticeEl.hidden = false; }
+  statusEl.textContent = msg;
+  micBtn.textContent = "🎙️ Mic indha browser-la illa";
+  return true;
+}
 
 let mode = "them";             // "them": avanga pesuradhu | "me": naan pesuradhu
 let lastMeaningText = "";      // latest meaning, for the speak button
@@ -444,11 +469,8 @@ async function handleSentence(text) {
 // ---- Continuous ambient listening (anyone speaking nearby) ----
 function startListening() {
   if (sameLang()) { updateLangUI(); return; }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    statusEl.textContent = "Indha browser-la mic speech illa. Chrome / Safari-la open pannunga, illa keezha type pannunga.";
-    return;
-  }
+  const SR = speechRecognitionCtor();
+  if (!SR) { showUnsupportedMicNotice(); return; }
   recognition = new SR();
   recognition.lang = LANGS[speakerLang()].speech;
   recognition.continuous = true;
@@ -503,6 +525,7 @@ function onLangChange(changedIsSpeaker) {
   else if (!listening && !sameLang()) statusEl.textContent = mode === "me"
     ? "Mic start panni " + LANGS[myLang()].name + "-la pesunga, " + LANGS[themLang()].name + "-la varum"
     : "Mic start panna, pakathula yaaru pesinaalum kekkum";
+  showUnsupportedMicNotice(); // keep Safari notice if mic unsupported
 }
 themSel.addEventListener("change", () => onLangChange(mode === "them"));
 mySel.addEventListener("change", () => onLangChange(mode === "me"));
@@ -522,6 +545,7 @@ function setMode(next) {
   else if (!sameLang()) statusEl.textContent = mode === "me"
     ? "Mic start panni " + LANGS[myLang()].name + "-la pesunga, " + LANGS[themLang()].name + "-la varum"
     : "Mic start panna, pakathula yaaru pesinaalum kekkum";
+  showUnsupportedMicNotice(); // keep Safari notice if mic unsupported
 }
 document.querySelectorAll("[data-mode]").forEach((btn) =>
   btn.addEventListener("click", () => setMode(btn.dataset.mode)));
@@ -557,3 +581,7 @@ document.querySelectorAll("[data-dark]").forEach((btn) =>
   btn.addEventListener("click", () => setDarkChoice(btn.dataset.dark)));
 try { setDarkChoice(localStorage.getItem("darkChoice") || "tanglish"); }
 catch (e) { setDarkChoice("tanglish"); }
+
+// Proactive on load: unsupported mic (iPhone Chrome) shows the Safari message
+// immediately, not only after tapping mic. Typed translation keeps working.
+showUnsupportedMicNotice();
