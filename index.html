@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>India Translator — Tamil Meaning + Fast Reply</title>
+<meta name="description" content="Pakathula pesuradha kettutu Tamil meaning-um fast reply-um sollum. Hindi, Kannada, Telugu, Malayalam, English to Tamil.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="app">
+  <header>
+    <h1>India Translator</h1>
+    <p class="tag">Pakathula pesuradhu → Tamil meaning → fast reply</p>
+  </header>
+
+  <label class="lang-label" for="lang">Avanga pesura language</label>
+  <select id="lang" aria-label="Source language">
+    <option value="hi">Hindi</option>
+    <option value="kn">Kannada</option>
+    <option value="te">Telugu</option>
+    <option value="ml">Malayalam</option>
+    <option value="en">English</option>
+  </select>
+
+  <section class="live" aria-live="polite">
+    <div id="status" class="status">Mic start panna, pakathula yaaru pesinaalum kekkum</div>
+    <div id="heard" class="heard"></div>
+    <div id="meaning" class="meaning">Tamil meaning inga varum</div>
+    <div id="tanglish" class="tanglish"></div>
+  </section>
+
+  <section id="replies" class="replies" aria-label="Ready replies"></section>
+
+  <section class="chips" aria-label="Fast reply">
+    <button data-chip="wait">Konjam wait pannunga</button>
+    <button data-chip="repeat">Marupadiyum medhuva sollunga</button>
+    <button data-chip="ok">Sari, ok</button>
+    <button data-chip="no">Venaam</button>
+  </section>
+
+  <button id="mic" class="mic">🎙️ Start listening</button>
+
+  <form id="typed" class="typed">
+    <input id="typedText" type="text" placeholder="Mic illa-na inga type pannunga" autocomplete="off">
+    <button type="submit">Translate</button>
+  </form>
+
+  <footer>Phone open-la veinga. Pakathula pesuravanga permission kettukonga.</footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
