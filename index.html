@@ -14,7 +14,12 @@
     <p class="tag">Pakathula pesuradhu → Tamil meaning → fast reply</p>
   </header>
 
-  <label class="lang-label" for="lang">Avanga pesura language</label>
+  <div class="mode-toggle" role="group" aria-label="Direction">
+    <button type="button" data-mode="them" class="on">Avanga pesuradhu</button>
+    <button type="button" data-mode="me">Naan pesuradhu</button>
+  </div>
+
+  <label class="lang-label" id="langLabel" for="lang">Avanga pesura language</label>
   <select id="lang" aria-label="Source language">
     <option value="hi">Hindi</option>
     <option value="kn">Kannada</option>
@@ -34,6 +39,7 @@
     <div id="roman" class="roman"></div>
     <div id="tanglish" class="tanglish">Tanglish meaning inga varum</div>
     <div id="meaning" class="meaning">Tamil meaning keezha varum</div>
+    <button type="button" id="speakOther" class="speak-other" hidden>🔊 Hindi-la sollu</button>
   </section>
 
   <section id="replies" class="replies" aria-label="Ready replies"></section>
