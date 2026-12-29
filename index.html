@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>India Translator — Tamil Meaning + Fast Reply</title>
-<meta name="description" content="Pakathula pesuradha kettutu Tamil meaning-um fast reply-um sollum. Hindi, Kannada, Telugu, Malayalam, English to Tamil.">
+<title>India Translator — Tamil, Hindi, English, Kannada, Telugu, Malayalam</title>
+<meta name="description" content="Pakathula pesuradha kettutu meaning-um fast reply-um sollum. Tamil, Hindi, English, Kannada, Telugu, Malayalam — ellaame.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main class="app">
   <header>
     <h1>India Translator</h1>
-    <p class="tag">Pakathula pesuradhu → Tamil meaning → fast reply</p>
+    <p class="tag">Tamil · Hindi · English · Kannada · Telugu · Malayalam</p>
   </header>
 
   <div class="mode-toggle" role="group" aria-label="Direction">
@@ -19,14 +19,30 @@
     <button type="button" data-mode="me">Naan pesuradhu</button>
   </div>
 
-  <label class="lang-label" id="langLabel" for="lang">Avanga pesura language</label>
-  <select id="lang" aria-label="Source language">
-    <option value="hi">Hindi</option>
+  <div class="lang-row">
+    <div>
+      <label class="lang-label" for="themLang">Avanga language</label>
+      <select id="themLang" aria-label="Avanga language">
+    <option value="ta">Tamil</option>
+    <option value="hi" selected>Hindi</option>
+    <option value="en">English</option>
     <option value="kn">Kannada</option>
     <option value="te">Telugu</option>
     <option value="ml">Malayalam</option>
+      </select>
+    </div>
+    <div>
+      <label class="lang-label" for="myLang">En language</label>
+      <select id="myLang" aria-label="En language">
+    <option value="ta" selected>Tamil</option>
+    <option value="hi">Hindi</option>
     <option value="en">English</option>
-  </select>
+    <option value="kn">Kannada</option>
+    <option value="te">Telugu</option>
+    <option value="ml">Malayalam</option>
+      </select>
+    </div>
+  </div>
 
   <div class="dark-toggle" role="group" aria-label="Edhu dark-aa varanum">
     <button type="button" data-dark="tanglish" class="on">Tanglish dark</button>

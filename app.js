@@ -8,19 +8,20 @@
 const API_BASE = "";
 
 const LANGS = {
+  ta: { name: "Tamil",     speech: "ta-IN" },
   hi: { name: "Hindi",     speech: "hi-IN" },
+  en: { name: "English",   speech: "en-IN" },
   kn: { name: "Kannada",   speech: "kn-IN" },
   te: { name: "Telugu",    speech: "te-IN" },
   ml: { name: "Malayalam", speech: "ml-IN" },
-  en: { name: "English",   speech: "en-IN" },
 };
 
 // Fast-reply chips: tap -> speaks immediately in the selected language.
 const CHIPS = {
-  wait:   { hi: "कृपया थोड़ा इंतज़ार कीजिए", kn: "ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಕಾಯಿರಿ", te: "దయచేసి కొంచెం వేచి ఉండండి", ml: "ദയവായി കുറച്ച് കാത്തിരിക്കൂ", en: "Please wait a moment" },
-  repeat: { hi: "कृपया फिर से धीरे बोलिए", kn: "ದಯವಿಟ್ಟು ಮತ್ತೆ ನಿಧಾನವಾಗಿ ಹೇಳಿ", te: "దయచేసి మళ్లీ నెమ్మదిగా చెప్పండి", ml: "ദയവായി വീണ്ടും പതുക്കെ പറയൂ", en: "Please say that again slowly" },
-  ok:     { hi: "ठीक है", kn: "ಸರಿ, ಓಕೆ", te: "సరే, ఓకే", ml: "ശരി, ഓക്കേ", en: "Okay, fine" },
-  no:     { hi: "नहीं, नहीं चाहिए", kn: "ಬೇಡ", te: "వద్దు", ml: "വേണ്ട", en: "No, I don't want it" },
+  wait:   { ta: "கொஞ்சம் wait பண்ணுங்க", hi: "कृपया थोड़ा इंतज़ार कीजिए", kn: "ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಕಾಯಿರಿ", te: "దయచేసి కొంచెం వేచి ఉండండి", ml: "ദയവായി കുറച്ച് കാത്തിരിക്കൂ", en: "Please wait a moment" },
+  repeat: { ta: "மறுபடியும் மெதுவா சொல்லுங்க", hi: "कृपया फिर से धीरे बोलिए", kn: "ದಯವಿಟ್ಟು ಮತ್ತೆ ನಿಧಾನವಾಗಿ ಹೇಳಿ", te: "దయచేసి మళ్లీ నెమ్మదిగా చెప్పండి", ml: "ദയവായി വീണ്ടും പതുക്കെ പറയൂ", en: "Please say that again slowly" },
+  ok:     { ta: "சரி, ஓகே", hi: "ठीक है", kn: "ಸರಿ, ಓಕೆ", te: "సరే, ఓకే", ml: "ശരി, ഓക്കേ", en: "Okay, fine" },
+  no:     { ta: "வேணாம்", hi: "नहीं, नहीं चाहिए", kn: "ಬೇಡ", te: "వద్దు", ml: "വേണ്ട", en: "No, I don't want it" },
 };
 
 // Template replies used only when no AI server is configured.
@@ -31,13 +32,25 @@ const TEMPLATE_REPLIES = [
 ];
 
 const $ = (id) => document.getElementById(id);
-const langSel = $("lang"), statusEl = $("status"), heardEl = $("heard");
+const themSel = $("themLang"), mySel = $("myLang"), statusEl = $("status"), heardEl = $("heard");
 const romanEl = $("roman");
 const meaningEl = $("meaning"), tanglishEl = $("tanglish"), repliesEl = $("replies");
-const micBtn = $("mic"), speakOtherBtn = $("speakOther"), langLabel = $("langLabel");
+const micBtn = $("mic"), speakOtherBtn = $("speakOther");
 
-let mode = "them";             // "them": other -> Tamil | "me": Tamil -> other
-let lastOtherText = "";        // Mode B: latest Hindi/etc text for speak button
+let mode = "them";             // "them": avanga pesuradhu | "me": naan pesuradhu
+let lastMeaningText = "";      // latest meaning, for the speak button
+
+// Two selectors: Avanga language + En language (default Hindi -> Tamil).
+// Direction toggle swaps who speaks: hear speaker, show meaning to listener.
+function themLang() { return themSel.value; }
+function myLang() { return mySel.value; }
+function speakerLang() { return mode === "me" ? myLang() : themLang(); }
+function listenerLang() { return mode === "me" ? themLang() : myLang(); }
+function sameLang() { return themLang() === myLang(); }
+function readingOf(text, lang) {
+  if (!text || lang === "en") return "";
+  return lang === "ta" ? tamilToTanglish(text) : indicToRoman(text);
+}
 let listening = false, recognition = null, clearTimer = null;
 let micPausedForSpeech = false;
 let lastSpoken = "";           // echo filter: ignore our own voice coming back
@@ -197,9 +210,9 @@ function speak(text, langCode, pauseMic) {
   if (!text || !("speechSynthesis" in window)) return;
   lastSpoken = text.trim().toLowerCase();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = langCode === "ta" ? "ta-IN" : LANGS[langCode].speech;
+  u.lang = LANGS[langCode].speech;
   u.rate = 0.95;
-  // Mode B auto-speak: pause the Tamil mic while Hindi voice plays so the
+  // "Naan pesuradhu" auto-speak: pause mic while the other-language voice plays so the
   // phone doesn't hear itself and loop. Resume listening when voice ends.
   if (pauseMic && listening && recognition) {
     micPausedForSpeech = true;
@@ -217,35 +230,59 @@ function speak(text, langCode, pauseMic) {
   speechSynthesis.speak(u);
 }
 
-// Mode A order: heard (original script) -> Roman reading -> Tanglish (big)
-// -> Tamil script below.
-// Mode B order: Tamil heard -> Tanglish of it -> other-language script (big)
-// -> its Roman reading (dark) -> big speak button.
-function showLive(heard, meaning, tanglish) {
-  heardEl.textContent = heard || "";
-  if (mode === "me") {
-    romanEl.textContent = tamilToTanglish(heard || "");
-    tanglishEl.textContent = meaning || ""; // other-language script, big slot
-    meaningEl.textContent = tanglish || ""; // Roman reading, dark in mode-me
-  } else {
-    romanEl.textContent = indicToRoman(heard || "");
-    tanglishEl.textContent = tanglish || "";
+// Display order: heard script as-is -> its Roman/Tanglish reading ->
+// meaning prominent -> meaning secondary.
+// Listener Tamil: Tanglish dark + Tamil light (dark toggle flips emphasis).
+// Listener other Indic: script + Roman reading dark. Listener English: English dark.
+function placeholderSlots() {
+  const l = listenerLang();
+  if (l === "ta") return ["Tanglish meaning inga varum", "Tamil meaning keezha varum"];
+  if (l === "en") return ["English meaning inga varum", ""];
+  return [LANGS[l].name + " inga varum", "English letters-la padikka inga varum"];
+}
+function showMeaning(meaning) {
+  const l = listenerLang();
+  if (l === "ta") {
+    tanglishEl.textContent = meaning ? tamilToTanglish(meaning) : "";
     meaningEl.textContent = meaning || "";
+  } else if (l === "en") {
+    tanglishEl.textContent = meaning || "";
+    meaningEl.textContent = "";
+  } else {
+    tanglishEl.textContent = meaning || "";
+    meaningEl.textContent = meaning ? indicToRoman(meaning) : "";
   }
+}
+function clearLive() {
+  heardEl.textContent = ""; romanEl.textContent = "";
+  const ph = placeholderSlots();
+  tanglishEl.textContent = ph[0]; meaningEl.textContent = ph[1];
+  repliesEl.innerHTML = "";
+  speakOtherBtn.hidden = true; lastMeaningText = "";
+}
+function showLive(heard, meaning) {
+  heardEl.textContent = heard || "";
+  romanEl.textContent = readingOf(heard || "", speakerLang());
+  showMeaning(meaning);
   clearTimeout(clearTimer);
   // Live-only: old speech disappears, screen always shows only "now".
   clearTimer = setTimeout(() => {
-    heardEl.textContent = ""; romanEl.textContent = "";
-    tanglishEl.textContent = mode === "me"
-      ? LANGS[langSel.value].name + " inga varum" : "Tanglish meaning inga varum";
-    meaningEl.textContent = mode === "me"
-      ? "English letters-la padikka inga varum" : "Tamil meaning keezha varum";
-    repliesEl.innerHTML = "";
-    speakOtherBtn.hidden = true; lastOtherText = "";
-    statusEl.textContent = listening
-      ? (mode === "me" ? "Kettukitte irukken… Tamil-la pesunga" : "Kettukitte irukken… pakathula pesunga")
-      : statusEl.textContent;
+    clearLive();
+    statusEl.textContent = listening ? listeningStatus() : statusEl.textContent;
   }, 20000);
+}
+function listeningStatus() {
+  return mode === "me"
+    ? "Kettukitte irukken… " + LANGS[myLang()].name + "-la pesunga"
+    : "Kettukitte irukken… pakathula pesunga";
+}
+function updateLangUI() {
+  const l = listenerLang();
+  document.body.classList.toggle("listener-tamil", l === "ta");
+  document.body.classList.toggle("meaning-indic", l !== "ta" && l !== "en");
+  speakOtherBtn.textContent = "🔊 " + LANGS[themLang()].name + "-la sollu";
+  if (!heardEl.textContent) { const ph = placeholderSlots(); tanglishEl.textContent = ph[0]; meaningEl.textContent = ph[1]; }
+  if (sameLang()) statusEl.textContent = "Rendu language-um onne dhaan. Vera vera language choose pannunga.";
 }
 
 function showReplies(replies, langCode) {
@@ -304,119 +341,116 @@ async function translateRaw(text, from, to) {
   return out;
 }
 
-async function translateFallback(text, langCode) {
-  const tamil = await translateRaw(text, langCode, "ta");
+async function translateFallback(text, speaker) {
+  // Listener is Tamil: meaning + template ready replies in Avanga language.
+  const tamil = await translateRaw(text, speaker, "ta");
   return {
-    tamil,
-    tanglish: tamilToTanglish(tamil),
+    meaning: tamil,
     replies: TEMPLATE_REPLIES.map((r) => ({
-      tamil: r.ta, tanglish: r.tg, other: CHIPS[r.key][langCode],
-      roman: indicToRoman(CHIPS[r.key][langCode]),
+      tamil: r.ta, tanglish: r.tg, other: CHIPS[r.key][themLang()],
+      roman: readingOf(CHIPS[r.key][themLang()], themLang()),
     })),
   };
 }
 
-async function translateText(text, langCode) {
-  if (mode === "me") {
-    // Tamil -> selected language. meaning slot = other script,
-    // tanglish slot = its Roman reading (English letters).
-    const other = await translateRaw(text, "ta", langCode);
-    return {
-      tamil: other,
-      tanglish: langCode === "en" ? "" : indicToRoman(other),
-      replies: [],
-    };
+async function translateText(text) {
+  const speaker = speakerLang(), listener = listenerLang();
+  // AI server path only for the original flow: avanga -> en Tamil, with replies.
+  if (API_BASE && mode === "them" && listener === "ta") {
+    try {
+      const out = await translateViaServer(text, speaker);
+      if (out && out.tamil) {
+        (out.replies || []).forEach((r) => { if (!r.roman && r.other) r.roman = readingOf(r.other, themLang()); });
+        return { meaning: out.tamil, replies: out.replies || [] };
+      }
+    } catch (e) { /* fall through to fallback */ }
   }
-  let out = null;
-  // No server configured (GitHub Pages): go straight to fallback.
-  // Calling /api/translate there just 404s and wastes live-translation time.
-  if (API_BASE) {
-    try { out = await translateViaServer(text, langCode); }
-    catch (e) { /* fall through to fallback */ }
-  }
-  if (!out) out = await translateFallback(text, langCode);
-  if (mode === "them" && out && !out.tanglish && out.tamil) out.tanglish = tamilToTanglish(out.tamil);
-  if (out && out.replies) out.replies.forEach((r) => { if (!r.roman && r.other) r.roman = indicToRoman(r.other); });
-  return out;
+  if (mode === "them" && listener === "ta") return translateFallback(text, speaker);
+  const meaning = await translateRaw(text, speaker, listener);
+  return { meaning, replies: [] };
 }
 
-// Live interim translation: as they speak, Tamil + Tanglish update below.
+// Live interim translation: as they speak, meaning updates below.
 // No voice for interim (echo/overlap), no replies yet — final does those.
 function scheduleInterim(text) {
   const clean = (text || "").trim();
-  if (clean.length < 2 || clean === lastInterimText) return;
+  if (clean.length < 2 || clean === lastInterimText || sameLang()) return;
   if (clean.toLowerCase() === lastSpoken) return; // our own echo
   heardEl.textContent = clean;
-  romanEl.textContent = mode === "me" ? tamilToTanglish(clean) : indicToRoman(clean);
+  romanEl.textContent = readingOf(clean, speakerLang());
   repliesEl.innerHTML = ""; // old replies belong to the previous sentence
-  if (mode === "me") speakOtherBtn.hidden = true;
+  speakOtherBtn.hidden = true;
   clearTimeout(interimTimer);
   interimTimer = setTimeout(async () => {
     lastInterimText = clean;
     const seq = ++translateSeq;
-    const langCode = langSel.value;
     let out = null;
-    try { out = await translateText(clean, langCode); }
+    try { out = await translateText(clean); }
     catch (e) { return; } // final result will retry; stay quiet meanwhile
     if (seq !== translateSeq) return; // newer speech already replaced this
-    showLive(clean, out.tamil, out.tanglish);
-    statusEl.textContent = mode === "me"
-      ? "Kettukitte irukken… Tamil-la pesunga" : "Kettukitte irukken… pakathula pesunga";
+    showLive(clean, out.meaning);
+    statusEl.textContent = listeningStatus();
   }, 600);
 }
 
 async function handleSentence(text) {
   const clean = (text || "").trim();
   if (!clean) return;
+  if (sameLang()) { updateLangUI(); return; }
   if (clean.toLowerCase() === lastSpoken) return; // our own echo
   clearTimeout(interimTimer);
   lastInterimText = "";
   const seq = ++translateSeq;
-  const langCode = langSel.value;
   // Keep the live interim meaning on screen while the final one loads.
-  if (!tanglishEl.textContent || tanglishEl.textContent === "Tanglish meaning inga varum" ||
-      tanglishEl.textContent === LANGS[langCode].name + " inga varum") {
-    showLive(clean, "…", "…");
+  const ph = placeholderSlots();
+  if (!tanglishEl.textContent || tanglishEl.textContent === ph[0]) {
+    heardEl.textContent = clean;
+    romanEl.textContent = readingOf(clean, speakerLang());
+    tanglishEl.textContent = "…"; meaningEl.textContent = "…";
   } else {
     heardEl.textContent = clean;
-    romanEl.textContent = mode === "me" ? tamilToTanglish(clean) : indicToRoman(clean);
+    romanEl.textContent = readingOf(clean, speakerLang());
   }
   statusEl.textContent = "Translate pannitu irukku…";
   let out = null;
-  try { out = await translateText(clean, langCode); }
+  try { out = await translateText(clean); }
   catch (e) { /* handled below */ }
   if (seq !== translateSeq) return; // a newer sentence already replaced this
   if (!out) {
-    showLive(clean, "Translate panna mudiyala. Internet check pannunga.", "");
-    statusEl.textContent = listening ? "Kettukitte irukken…" : "Mic start pannunga";
+    showLive(clean, "");
+    tanglishEl.textContent = "Translate panna mudiyala. Internet check pannunga.";
+    meaningEl.textContent = "";
+    statusEl.textContent = listening ? listeningStatus() : "Mic start pannunga";
     return;
   }
-  showLive(clean, out.tamil, out.tanglish);
+  showLive(clean, out.meaning);
+  lastMeaningText = out.meaning;
   if (mode === "me") {
-    // Opposite person hears it: auto-speak final in their language
-    // (mic paused during voice), big button to repeat anytime.
-    lastOtherText = out.tamil;
-    speakOtherBtn.textContent = "🔊 " + LANGS[langCode].name + "-la sollu";
+    // Opposite person hears it in their language (mic paused during voice),
+    // big button to repeat anytime.
     speakOtherBtn.hidden = false;
     repliesEl.innerHTML = "";
-    statusEl.textContent = listening ? "Kettukitte irukken… Tamil-la pesunga" : "Ready";
-    speak(out.tamil, langCode, true);
+    statusEl.textContent = listening ? listeningStatus() : "Ready";
+    speak(out.meaning, themLang(), true);
   } else {
-    showReplies(out.replies, langCode);
-    statusEl.textContent = listening ? "Kettukitte irukken… pakathula pesunga" : "Ready";
-    speak(out.tamil, "ta"); // Tamil meaning in the ear (AirPods / earbuds)
+    if (listenerLang() === "ta") showReplies(out.replies, themLang());
+    else repliesEl.innerHTML = "";
+    speakOtherBtn.hidden = true;
+    statusEl.textContent = listening ? listeningStatus() : "Ready";
+    speak(out.meaning, myLang()); // meaning in my ear (AirPods / earbuds)
   }
 }
 
 // ---- Continuous ambient listening (anyone speaking nearby) ----
 function startListening() {
+  if (sameLang()) { updateLangUI(); return; }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
     statusEl.textContent = "Indha browser-la mic speech illa. Chrome / Safari-la open pannunga, illa keezha type pannunga.";
     return;
   }
   recognition = new SR();
-  recognition.lang = mode === "me" ? "ta-IN" : LANGS[langSel.value].speech;
+  recognition.lang = LANGS[speakerLang()].speech;
   recognition.continuous = true;
   recognition.interimResults = true;
   recognition.onresult = (ev) => {
@@ -442,9 +476,7 @@ function startListening() {
   listening = true;
   micBtn.classList.add("on");
   micBtn.textContent = "⏹️ Stop listening";
-  statusEl.textContent = mode === "me"
-    ? "Kettukitte irukken… Tamil-la pesunga"
-    : "Kettukitte irukken… pakathula yaaru pesinaalum varum";
+  statusEl.textContent = listeningStatus();
   try { recognition.start(); } catch (e) { /* ignore */ }
   if ("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(() => {});
 }
@@ -459,44 +491,43 @@ function stopListening() {
 }
 
 micBtn.addEventListener("click", () => (listening ? stopListening() : startListening()));
-langSel.addEventListener("change", () => {
-  if (mode === "me") {
-    tanglishEl.textContent = LANGS[langSel.value].name + " inga varum";
-    speakOtherBtn.hidden = true; lastOtherText = "";
-  }
-  if (listening && mode === "them") { stopListening(); startListening(); }
-  // Mode B mic stays Tamil; only the output language changed.
-});
-speakOtherBtn.addEventListener("click", () => speak(lastOtherText, langSel.value, true));
+function onLangChange(changedIsSpeaker) {
+  try {
+    localStorage.setItem("themLang", themLang());
+    localStorage.setItem("myLang", myLang());
+  } catch (e) { /* private mode */ }
+  translateSeq++; clearTimeout(interimTimer); lastInterimText = "";
+  clearLive();
+  updateLangUI();
+  if (listening && changedIsSpeaker) { stopListening(); startListening(); }
+  else if (!listening && !sameLang()) statusEl.textContent = mode === "me"
+    ? "Mic start panni " + LANGS[myLang()].name + "-la pesunga, " + LANGS[themLang()].name + "-la varum"
+    : "Mic start panna, pakathula yaaru pesinaalum kekkum";
+}
+themSel.addEventListener("change", () => onLangChange(mode === "them"));
+mySel.addEventListener("change", () => onLangChange(mode === "me"));
+speakOtherBtn.addEventListener("click", () => speak(lastMeaningText, themLang(), true));
 
-// Direction toggle: "Avanga pesuradhu" (other -> Tamil) |
-// "Naan pesuradhu" (Tamil -> other, for the opposite person).
+// Direction toggle: "Avanga pesuradhu" | "Naan pesuradhu" — swaps speaker.
 function setMode(next) {
-  if (next === mode && document.body.classList.contains("mode-me") === (next === "me")) return;
   mode = next;
-  document.body.classList.toggle("mode-me", mode === "me");
   document.querySelectorAll("[data-mode]").forEach((b) =>
     b.classList.toggle("on", b.dataset.mode === mode));
-  langLabel.textContent = mode === "me" ? "Opp person language" : "Avanga pesura language";
   translateSeq++; clearTimeout(interimTimer); lastInterimText = ""; lastSpoken = "";
-  heardEl.textContent = ""; romanEl.textContent = "";
-  tanglishEl.textContent = mode === "me"
-    ? LANGS[langSel.value].name + " inga varum" : "Tanglish meaning inga varum";
-  meaningEl.textContent = mode === "me"
-    ? "English letters-la padikka inga varum" : "Tamil meaning keezha varum";
-  repliesEl.innerHTML = "";
-  speakOtherBtn.hidden = true; lastOtherText = "";
+  clearLive();
+  updateLangUI();
   micPausedForSpeech = false;
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   if (listening) { stopListening(); startListening(); } // new recognition lang
-  else statusEl.textContent = mode === "me"
-    ? "Mic start panni Tamil-la pesunga, " + LANGS[langSel.value].name + "-la varum"
+  else if (!sameLang()) statusEl.textContent = mode === "me"
+    ? "Mic start panni " + LANGS[myLang()].name + "-la pesunga, " + LANGS[themLang()].name + "-la varum"
     : "Mic start panna, pakathula yaaru pesinaalum kekkum";
 }
 document.querySelectorAll("[data-mode]").forEach((btn) =>
   btn.addEventListener("click", () => setMode(btn.dataset.mode)));
+// Fast chips always speak in Avanga language.
 document.querySelectorAll("[data-chip]").forEach((btn) => {
-  btn.addEventListener("click", () => speak(CHIPS[btn.dataset.chip][langSel.value], langSel.value));
+  btn.addEventListener("click", () => speak(CHIPS[btn.dataset.chip][themLang()], themLang()));
 });
 $("typed").addEventListener("submit", (ev) => {
   ev.preventDefault();
@@ -504,6 +535,15 @@ $("typed").addEventListener("submit", (ev) => {
   $("typedText").value = "";
   handleSentence(v);
 });
+
+// Restore saved language pair (default Hindi -> Tamil).
+try {
+  const t = localStorage.getItem("themLang"), m = localStorage.getItem("myLang");
+  if (t && LANGS[t]) themSel.value = t;
+  if (m && LANGS[m]) mySel.value = m;
+  if (sameLang()) { themSel.value = "hi"; mySel.value = "ta"; }
+} catch (e) { /* private mode */ }
+updateLangUI();
 
 // Dark/prominent choice: Tanglish dark (default) or Tamil dark. Saved per user.
 function setDarkChoice(choice) {
