@@ -38,6 +38,63 @@ const micBtn = $("mic");
 let listening = false, recognition = null, clearTimer = null;
 let lastSpoken = "";           // echo filter: ignore our own voice coming back
 let translateSeq = 0;          // only the newest sentence wins (live-only)
+let interimTimer = null;       // debounce for live interim translation
+let lastInterimText = "";      // don't re-translate the same interim text
+
+// ---- Tamil script -> Tanglish (phonetic, for the line under the meaning) ----
+const TA_VOWELS = { "அ":"a","ஆ":"aa","இ":"i","ஈ":"ee","உ":"u","ஊ":"oo","எ":"e","ஏ":"ae","ஐ":"ai","ஒ":"o","ஓ":"o","ஔ":"au","ஃ":"akh" };
+const TA_STEM = { "க":"k","ங":"ng","ச":"s","ஞ":"gn","ட":"d","ண":"n","த":"th","ந":"n","ப":"p","ம":"m","ய":"y","ர":"r","ல":"l","வ":"v","ழ":"zh","ள":"l","ற":"r","ன":"n","ஜ":"j","ஷ":"sh","ஸ":"s","ஹ":"h" };
+const TA_SIGN = { "ா":"aa","ி":"i","ீ":"ee","ு":"u","ூ":"oo","ெ":"e","ே":"ae","ை":"ai","ொ":"o","ோ":"o","ௌ":"au" };
+const TA_GEMINATE = { "க":"kk","ச":"cch","ட":"tt","த":"tth","ப":"pp","ற":"tr","ங":"ngg","ண":"nn","ந":"nn","ம":"mm","ய":"yy","ர":"rr","ல":"ll","வ":"vv","ள":"ll","ன":"nn","ஜ":"jj" };
+const TA_NASAL = "ஙஞணநமன";
+const TA_VOICED = { "க":"g","ச":"j","ட":"d","த":"dh","ப":"b","ற":"dr" }; // after a nasal
+
+function tamilToTanglish(text) {
+  if (!text) return "";
+  // Tokenize into syllables: {type:"cons", c, vowel} / {type:"vowel", v} / {type:"raw", v}
+  const chars = [...String(text)];
+  const toks = [];
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (TA_STEM[ch]) {
+      const next = chars[i + 1];
+      if (next === "்") { toks.push({ type: "cons", c: ch, vowel: "" }); i++; }
+      else if (TA_SIGN[next]) { toks.push({ type: "cons", c: ch, vowel: TA_SIGN[next] }); i++; }
+      else toks.push({ type: "cons", c: ch, vowel: "a" });
+    } else if (TA_VOWELS[ch]) toks.push({ type: "vowel", v: TA_VOWELS[ch] });
+    else toks.push({ type: "raw", v: ch });
+  }
+  let out = "", prev = null;
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (t.type === "raw") { out += t.v; if (/\s/.test(t.v)) prev = null; continue; }
+    if (t.type === "vowel") { out += t.v; prev = t; continue; }
+    const next = toks[i + 1];
+    // Nasal before its pair: அங்கு angu, கொஞ்சம் konjam (not anggu/kognjam).
+    if (t.vowel === "" && (t.c === "ங" || t.c === "ஞ") && next && next.type === "cons" && TA_VOICED[next.c]) {
+      out += "n"; prev = t; continue;
+    }
+    // Geminate: க்க, ச்ச, ட்ட, த்த, ப்ப, ற்ற ... render as one doubled stem.
+    if (t.vowel === "" && next && next.type === "cons" && next.c === t.c && TA_GEMINATE[t.c]) {
+      out += TA_GEMINATE[t.c] + next.vowel;
+      prev = next; i++; continue;
+    }
+    let stem = TA_STEM[t.c];
+    if (prev && prev.type === "cons" && prev.vowel === "" && TA_NASAL.includes(prev.c) && TA_VOICED[t.c]) {
+      stem = TA_VOICED[t.c];                       // அங்கு angu, இந்த indha, அம்பு ambu
+    } else if (t.c === "ட" && prev && prev.type === "cons" && prev.vowel === "") {
+      stem = "t";                                  // ஸ்டேஷன் station
+    } else if (prev && prev.type !== "raw" && !(prev.type === "cons" && prev.vowel === "")) {
+      if (t.c === "க") stem = "g";                 // போகிறான் pogiraan
+      else if (t.c === "த") stem = "dh";           // அது adhu
+      else if (t.c === "ப") stem = "b";            // ரூபாய் roobaai
+    }
+    out += stem + t.vowel;
+    prev = t;
+  }
+  out = out.replace(/\s+/g, " ").trim();
+  return out ? out[0].toUpperCase() + out.slice(1) : out;
+}
 
 function speak(text, langCode) {
   if (!text || !("speechSynthesis" in window)) return;
@@ -119,27 +176,66 @@ async function translateFallback(text, langCode) {
   if (!tamil) throw new Error("fallback empty");
   return {
     tamil,
-    tanglish: "",
+    tanglish: tamilToTanglish(tamil),
     replies: TEMPLATE_REPLIES.map((r) => ({
       tamil: r.ta, tanglish: r.tg, other: CHIPS[r.key][langCode], roman: "",
     })),
   };
 }
 
+async function translateText(text, langCode) {
+  let out = null;
+  // No server configured (GitHub Pages): go straight to fallback.
+  // Calling /api/translate there just 404s and wastes live-translation time.
+  if (API_BASE) {
+    try { out = await translateViaServer(text, langCode); }
+    catch (e) { /* fall through to fallback */ }
+  }
+  if (!out) out = await translateFallback(text, langCode);
+  if (out && !out.tanglish && out.tamil) out.tanglish = tamilToTanglish(out.tamil);
+  return out;
+}
+
+// Live interim translation: as they speak, Tamil + Tanglish update below.
+// No voice for interim (echo/overlap), no replies yet — final does those.
+function scheduleInterim(text) {
+  const clean = (text || "").trim();
+  if (clean.length < 2 || clean === lastInterimText) return;
+  if (clean.toLowerCase() === lastSpoken) return; // our own echo
+  heardEl.textContent = clean;
+  repliesEl.innerHTML = ""; // old replies belong to the previous sentence
+  clearTimeout(interimTimer);
+  interimTimer = setTimeout(async () => {
+    lastInterimText = clean;
+    const seq = ++translateSeq;
+    const langCode = langSel.value;
+    let out = null;
+    try { out = await translateText(clean, langCode); }
+    catch (e) { return; } // final result will retry; stay quiet meanwhile
+    if (seq !== translateSeq) return; // newer speech already replaced this
+    showLive(clean, out.tamil, out.tanglish);
+    statusEl.textContent = "Kettukitte irukken… pakathula pesunga";
+  }, 600);
+}
+
 async function handleSentence(text) {
   const clean = (text || "").trim();
   if (!clean) return;
   if (clean.toLowerCase() === lastSpoken) return; // our own echo
+  clearTimeout(interimTimer);
+  lastInterimText = "";
   const seq = ++translateSeq;
   const langCode = langSel.value;
-  showLive(clean, "…", "");
+  // Keep the live interim meaning on screen while the final one loads.
+  if (!meaningEl.textContent || meaningEl.textContent === "Tamil meaning inga varum") {
+    showLive(clean, "…", "");
+  } else {
+    heardEl.textContent = clean;
+  }
   statusEl.textContent = "Translate pannitu irukku…";
   let out = null;
-  try { out = await translateViaServer(clean, langCode); }
-  catch (e) {
-    try { out = await translateFallback(clean, langCode); }
-    catch (e2) { /* handled below */ }
-  }
+  try { out = await translateText(clean, langCode); }
+  catch (e) { /* handled below */ }
   if (seq !== translateSeq) return; // a newer sentence already replaced this
   if (!out) {
     showLive(clean, "Translate panna mudiyala. Internet check pannunga.", "");
@@ -170,7 +266,7 @@ function startListening() {
       if (r.isFinal) handleSentence(r[0].transcript);
       else interim += r[0].transcript;
     }
-    if (interim) heardEl.textContent = interim; // live text as they speak
+    if (interim) scheduleInterim(interim); // live Tamil + Tanglish as they speak
   };
   recognition.onerror = (ev) => {
     if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
