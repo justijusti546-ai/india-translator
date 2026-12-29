@@ -410,3 +410,16 @@ $("typed").addEventListener("submit", (ev) => {
   $("typedText").value = "";
   handleSentence(v);
 });
+
+// Dark/prominent choice: Tanglish dark (default) or Tamil dark. Saved per user.
+function setDarkChoice(choice) {
+  const tamilDark = choice === "tamil";
+  document.body.classList.toggle("tamil-dark", tamilDark);
+  document.querySelectorAll("[data-dark]").forEach((b) =>
+    b.classList.toggle("on", b.dataset.dark === (tamilDark ? "tamil" : "tanglish")));
+  try { localStorage.setItem("darkChoice", tamilDark ? "tamil" : "tanglish"); } catch (e) { /* private mode */ }
+}
+document.querySelectorAll("[data-dark]").forEach((btn) =>
+  btn.addEventListener("click", () => setDarkChoice(btn.dataset.dark)));
+try { setDarkChoice(localStorage.getItem("darkChoice") || "tanglish"); }
+catch (e) { setDarkChoice("tanglish"); }
