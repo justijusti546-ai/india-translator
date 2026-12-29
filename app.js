@@ -32,6 +32,7 @@ const TEMPLATE_REPLIES = [
 
 const $ = (id) => document.getElementById(id);
 const langSel = $("lang"), statusEl = $("status"), heardEl = $("heard");
+const romanEl = $("roman");
 const meaningEl = $("meaning"), tanglishEl = $("tanglish"), repliesEl = $("replies");
 const micBtn = $("mic");
 
@@ -96,6 +97,99 @@ function tamilToTanglish(text) {
   return out ? out[0].toUpperCase() + out.slice(1) : out;
 }
 
+// ---- Indic script -> Roman reading (how to read the heard Hindi etc.) ----
+// Kannada/Telugu/Malayalam Unicode blocks parallel Devanagari (ISCII layout),
+// so offset-map them to Devanagari first, then one transliterator serves all.
+function toDevanagari(text) {
+  return [...String(text)].map((ch) => {
+    const c = ch.codePointAt(0);
+    if (c >= 0x0c00 && c <= 0x0c7f) return String.fromCodePoint(c - 0x300); // Telugu
+    if (c >= 0x0c80 && c <= 0x0cff) return String.fromCodePoint(c - 0x380); // Kannada
+    if (c >= 0x0d00 && c <= 0x0d7f) return String.fromCodePoint(c - 0x400); // Malayalam
+    return ch;
+  }).join("");
+}
+const DV_VOWEL = { "अ":"a","आ":"aa","इ":"i","ई":"ee","उ":"u","ऊ":"oo","ऋ":"ri","ऌ":"li","ए":"e","ऐ":"ai","ओ":"o","औ":"au","ऑ":"o","ऍ":"e","ॐ":"om" };
+const DV_CONS = { "क":"k","ख":"kh","ग":"g","घ":"gh","ङ":"ng","च":"ch","छ":"chh","ज":"j","झ":"jh","ञ":"ny","ट":"t","ठ":"th","ड":"d","ढ":"dh","ण":"n","त":"t","थ":"th","द":"d","ध":"dh","न":"n","प":"p","फ":"ph","ब":"b","भ":"bh","म":"m","य":"y","र":"r","ल":"l","व":"v","श":"sh","ष":"sh","स":"s","ह":"h","ळ":"l","ऱ":"r","क़":"q","ख़":"kh","ग़":"gh","ज़":"z","ड़":"d","ढ़":"dh","फ़":"f","य़":"y" };
+const DV_SIGN = { "ा":"aa","ि":"i","ी":"ee","ु":"u","ू":"oo","ृ":"ri","ॄ":"ree","े":"e","ै":"ai","ो":"o","ौ":"au","ॉ":"o","ॅ":"e","ॆ":"e","ॊ":"o" };
+
+function indicWordToRoman(word, hindi) {
+  const chars = [...word];
+  // Syllables: {stem, vowel, inherent, conjunct} ; raw chars pass through.
+  const syl = [];
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const two = ch + (chars[i + 1] || "");
+    const cons = DV_CONS[two] ? two : (DV_CONS[ch] ? ch : null);
+    if (cons) {
+      i += cons.length - 1;
+      let stem = DV_CONS[cons], vowel = "a", inherent = true, conjunct = false;
+      // Consume a virama chain: क्त = k + ta (stem grows, vowel from last cons)
+      while (chars[i + 1] === "्" && (DV_CONS[chars[i + 2] + (chars[i + 3] || "")] || DV_CONS[chars[i + 2]])) {
+        conjunct = true;
+        const n2 = chars[i + 2] + (chars[i + 3] || "");
+        const next = DV_CONS[n2] ? n2 : chars[i + 2];
+        stem += DV_CONS[next];
+        i += 1 + next.length;
+        vowel = "a"; inherent = true;
+      }
+      if (chars[i + 1] === "्") { vowel = ""; inherent = false; i++; }
+      else if (DV_SIGN[chars[i + 1]]) { vowel = DV_SIGN[chars[i + 1]]; inherent = false; i++; }
+      // Anusvara / chandrabindu after the vowel: में mein, नहीं nahin, इंतज़ार intazaar
+      let nasal = "";
+      if (chars[i + 1] === "ं" || chars[i + 1] === "ँ") { nasal = "n"; i++; }
+      if (chars[i + 1] === "ः") { nasal += "h"; i++; }
+      syl.push({ stem, vowel, inherent, conjunct, nasal });
+    } else if (DV_VOWEL[ch]) {
+      let nasal = "";
+      if (chars[i + 1] === "ं" || chars[i + 1] === "ँ") { nasal = "n"; i++; }
+      syl.push({ stem: "", vowel: DV_VOWEL[ch], inherent: false, conjunct: false, nasal });
+    } else if (ch === "ं" || ch === "ँ") {
+      if (syl.length) syl[syl.length - 1].nasal += "n";
+    } else if (ch === "ः") {
+      if (syl.length) syl[syl.length - 1].nasal += "h";
+    } else if (ch !== "्" && ch !== "़") {
+      syl.push({ stem: ch, vowel: "", inherent: false, conjunct: false, nasal: "", raw: true });
+    }
+  }
+  // Hindi schwa deletion (readable Hinglish): drop word-final inherent "a"
+  // (कल kal, काम kaam), and a medial inherent "a" before a simple syllable
+  // with a full vowel (करना karna, सरकार sarkar) — not before a conjunct
+  // (नमस्ते namaste). Single-syllable words keep it.
+  const real = syl.filter((s) => !s.raw);
+  if (!hindi && real.length) { const l=real[real.length-1]; if (l.nasal==="n") l.nasal="m"; }
+  if (hindi && real.length) {
+    const l = real[real.length - 1];
+    if (l.vowel === "aa") l.vowel = "a";          // आना aana, करना karna
+    if (l.vowel === "ee") l.vowel = "i";          // की ki, महीने mahine-ish
+  }
+  if (hindi && real.length > 1) {
+    const last = real[real.length - 1];
+    if (last.inherent && !last.nasal) last.vowel = "";
+    for (let i = 1; i < real.length - 1; i++) {
+      const s = real[i], next = real[i + 1];
+      if (s.inherent && !s.nasal && !(real[i-1] && real[i-1].nasal) && !next.inherent && next.vowel && !next.conjunct && next.stem) s.vowel = "";
+    }
+  }
+  // Glide before independent vowel: कीजिए kijiye, चाहिए chahiye
+  let out = "";
+  syl.forEach((s, idx) => {
+    if (!s.stem && s.vowel && idx > 0 && /(i|ee)$/.test(out) && /^[aeiou]/.test(s.vowel)) out += "y";
+    out += s.stem + s.vowel + (s.nasal || "");
+  });
+  return out;
+}
+
+function indicToRoman(text) {
+  if (!text) return "";
+  const hindi = /[ऀ-ॿ]/.test(text); // schwa deletion is Hindi-only
+  const dev = toDevanagari(text.replace(/[ൻർൽൾൺൿ]/g, (c) => ({ "ൻ":"n","ർ":"r","ൽ":"l","ൾ":"l","ൺ":"n","ൿ":"k" }[c])));
+  if (!/[ऀ-ॿ]/.test(dev)) return ""; // English / already Roman: no duplicate line
+  const out = dev.split(/(\s+)/).map((part) => (/^\s+$/.test(part) ? part : indicWordToRoman(part, hindi))).join("");
+  const clean = out.replace(/\s+/g, " ").trim();
+  return clean ? clean[0].toUpperCase() + clean.slice(1) : clean;
+}
+
 function speak(text, langCode) {
   if (!text || !("speechSynthesis" in window)) return;
   lastSpoken = text.trim().toLowerCase();
@@ -106,15 +200,19 @@ function speak(text, langCode) {
   speechSynthesis.speak(u);
 }
 
+// Screen order: heard (original script) -> Roman reading -> Tanglish (big)
+// -> Tamil script below.
 function showLive(heard, meaning, tanglish) {
   heardEl.textContent = heard || "";
-  meaningEl.textContent = meaning || "";
+  romanEl.textContent = indicToRoman(heard || "");
   tanglishEl.textContent = tanglish || "";
+  meaningEl.textContent = meaning || "";
   clearTimeout(clearTimer);
   // Live-only: old speech disappears, screen always shows only "now".
   clearTimer = setTimeout(() => {
-    heardEl.textContent = ""; tanglishEl.textContent = "";
-    meaningEl.textContent = "Tamil meaning inga varum";
+    heardEl.textContent = ""; romanEl.textContent = "";
+    tanglishEl.textContent = "Tanglish meaning inga varum";
+    meaningEl.textContent = "Tamil meaning keezha varum";
     repliesEl.innerHTML = "";
     statusEl.textContent = listening ? "Kettukitte irukken… pakathula pesunga" : statusEl.textContent;
   }, 20000);
@@ -178,7 +276,8 @@ async function translateFallback(text, langCode) {
     tamil,
     tanglish: tamilToTanglish(tamil),
     replies: TEMPLATE_REPLIES.map((r) => ({
-      tamil: r.ta, tanglish: r.tg, other: CHIPS[r.key][langCode], roman: "",
+      tamil: r.ta, tanglish: r.tg, other: CHIPS[r.key][langCode],
+      roman: indicToRoman(CHIPS[r.key][langCode]),
     })),
   };
 }
@@ -193,6 +292,7 @@ async function translateText(text, langCode) {
   }
   if (!out) out = await translateFallback(text, langCode);
   if (out && !out.tanglish && out.tamil) out.tanglish = tamilToTanglish(out.tamil);
+  if (out && out.replies) out.replies.forEach((r) => { if (!r.roman && r.other) r.roman = indicToRoman(r.other); });
   return out;
 }
 
@@ -203,6 +303,7 @@ function scheduleInterim(text) {
   if (clean.length < 2 || clean === lastInterimText) return;
   if (clean.toLowerCase() === lastSpoken) return; // our own echo
   heardEl.textContent = clean;
+  romanEl.textContent = indicToRoman(clean); // Roman reading updates live too
   repliesEl.innerHTML = ""; // old replies belong to the previous sentence
   clearTimeout(interimTimer);
   interimTimer = setTimeout(async () => {
@@ -227,10 +328,11 @@ async function handleSentence(text) {
   const seq = ++translateSeq;
   const langCode = langSel.value;
   // Keep the live interim meaning on screen while the final one loads.
-  if (!meaningEl.textContent || meaningEl.textContent === "Tamil meaning inga varum") {
-    showLive(clean, "…", "");
+  if (!tanglishEl.textContent || tanglishEl.textContent === "Tanglish meaning inga varum") {
+    showLive(clean, "…", "…");
   } else {
     heardEl.textContent = clean;
+    romanEl.textContent = indicToRoman(clean);
   }
   statusEl.textContent = "Translate pannitu irukku…";
   let out = null;
